@@ -13,6 +13,9 @@ from bs4 import BeautifulSoup
 import json
 import re
 from sqlalchemy import func
+import hashlib
+import secrets
+from sqlalchemy.exc import IntegrityErrorі
 
 from models import (
     User,
@@ -82,7 +85,98 @@ class UserModel:
     def get_favorites(self, user: User) -> List[FavoriteSchedule]:
         return self.db.query(FavoriteSchedule).filter_by(user_id=user.id).all()
 
+class AuthModel:
+    def __init__(self, db: Session):
+        self.db = db
 
+    @staticmethod
+    def hash_password(password: str, salt: Optional[str] = None) -> str:
+        if not password or len(password) < 4:
+            raise ValueError("Пароль має містити щонайменше 4 символи")
+        salt = salt or secrets.token_hex(16)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+        return f"{salt}${digest}"
+
+    @classmethod
+    def verify_password(cls, password: str, stored_hash: Optional[str]) -> bool:
+        if not stored_hash or "$" not in stored_hash:
+            return False
+        salt, expected_digest = stored_hash.split("$", 1)
+        actual_digest = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+        ).hex()
+        return secrets.compare_digest(actual_digest, expected_digest)
+
+    def register(
+        self,
+        email: str,
+        password: str,
+        full_name: Optional[str] = None,
+        group_name: str = "ІПЗ-31",
+        role: str = "student",
+        session_id: Optional[str] = None,
+    ) -> User:
+        norm_email = (email or "").strip().lower()
+        if not norm_email or "@" not in norm_email:
+            raise ValueError("Вкажіть коректний email")
+
+        # Захист від самовільної реєстрації адміна через публічну форму, якщо не передано явно через адмін-сервіс
+        clean_role = role if role in ("student", "admin") else "student"
+        clean_group = " ".join((group_name or "ІПЗ-31").strip().split()) or "ІПЗ-31"
+        pw_hash = self.hash_password(password)
+
+        existing_by_email = self.db.query(User).filter_by(email=norm_email).first()
+        if existing_by_email:
+            raise ValueError("Користувач із таким email уже зареєстрований")
+
+        # Якщо у поточній сесії вже був анонімний профіль — прив'язуємо акаунт до нього
+        user = self.db.query(User).filter_by(session_id=session_id).first() if session_id else None
+        if user and not user.password_hash:
+            user.email = norm_email
+            user.password_hash = pw_hash
+            user.full_name = (full_name or user.full_name or "Студент").strip()
+            user.group_name = clean_group
+            user.role = clean_role
+            user.is_admin = clean_role == "admin"
+        else:
+            user = User(
+                session_id=session_id or f"user-{secrets.token_hex(8)}",
+                email=norm_email,
+                password_hash=pw_hash,
+                full_name=(full_name or "Студент").strip(),
+                group_name=clean_group,
+                role=clean_role,
+                is_admin=(clean_role == "admin"),
+                notifications_enabled=True,
+                notification_categories=["schedule_changes", "deadlines", "general"],
+            )
+            self.db.add(user)
+
+        try:
+            self.db.commit()
+            self.db.refresh(user)
+        except IntegrityError:
+            self.db.rollback()
+            raise ValueError("Користувач із такими даними вже існує")
+
+        return user
+
+    def login(self, email: str, password: str) -> User:
+        norm_email = (email or "").strip().lower()
+        user = self.db.query(User).filter_by(email=norm_email).first()
+        if not user or not self.verify_password(password, user.password_hash):
+            raise ValueError("Невірний email або пароль")
+        # Синхронізуємо role та is_admin
+        role = user.role or ("admin" if user.is_admin else "student")
+        user.role = role
+        user.is_admin = role == "admin"
+        self.db.commit()
+        return user
+
+    def get_user_by_id(self, user_id: Optional[int]) -> Optional[User]:
+        if not user_id:
+            return None
+        return self.db.query(User).filter_by(id=user_id).first()
 # =====================================================================
 # 2. МОДЕЛЬ РОЗКЛАДУ (Зовнішнє API + Кешування)
 # =====================================================================

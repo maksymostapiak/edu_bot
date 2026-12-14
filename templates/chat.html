@@ -75,6 +75,13 @@
         <button class="menu-btn" onclick="sendAction('menu_notifications')">
             🔔 Сповіщення: <span id="notifStatus">Увімкнено</span>
         </button>
+        <div class="auth-bar" id="authBar">
+  <span id="authStatusText" class="auth-status">Гість</span>
+  <a href="/login" id="loginBtn" class="btn-auth">Увійти</a>
+  <button type="button" id="logoutBtn" class="btn-auth btn-secondary" style="display: none;">
+    Вийти
+  </button>
+</div>
         <div id="groupSettings" style="margin-top: 8px; display: flex; gap: 6px;">
     <input type="text" id="newGroupInput" placeholder="Наприклад: ІПЗ-41" style="flex: 1; padding: 6px 8px; border-radius: 6px;">
     <button type="button" id="saveGroupBtn" style="padding: 6px 10px; border-radius: 6px; cursor: pointer;">Зберегти</button>

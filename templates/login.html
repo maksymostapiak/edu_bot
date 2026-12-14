@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Вхід та реєстрація — EduBot</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background: #0f172a; color: #e2e8f0; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
+    .box { width: 100%; max-width: 420px; background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 24px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .tab { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #94a3b8; cursor: pointer; font-weight: 600; }
+    .tab.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    label { display: block; font-size: 0.85rem; color: #94a3b8; margin: 10px 0 4px; }
+    input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; }
+    button.submit { width: 100%; margin-top: 16px; padding: 10px; border-radius: 8px; border: none; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
+    .msg { margin-top: 12px; font-size: 0.9rem; }
+    .top-link { display: inline-block; margin-bottom: 12px; color: #38bdf8; text-decoration: none; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <a class="top-link" href="/">← До вебчату</a>
+    <div class="tabs">
+      <button type="button" class="tab active" id="tabLogin" onclick="switchMode('login')">Вхід</button>
+      <button type="button" class="tab" id="tabRegister" onclick="switchMode('register')">Реєстрація</button>
+    </div>
+
+    <form id="authForm">
+      <div id="registerFields" style="display:none;">
+        <label>Ім'я та прізвище</label>
+        <input type="text" id="fullName" placeholder="Іван Петренко">
+        <label>Академічна група</label>
+        <input type="text" id="groupName" value="ІПЗ-31">
+      </div>
+      <label>Email</label>
+      <input type="email" id="email" required placeholder="student@pnu.edu.ua">
+      <label>Пароль</label>
+      <input type="password" id="password" required placeholder="••••••••">
+      <button type="submit" class="submit" id="submitBtn">Увійти</button>
+      <div class="msg" id="authMsg"></div>
+    </form>
+  </div>
+
+  <script>
+    let mode = 'login';
+    function switchMode(nextMode) {
+      mode = nextMode;
+      document.getElementById('tabLogin').classList.toggle('active', mode === 'login');
+      document.getElementById('tabRegister').classList.toggle('active', mode === 'register');
+      document.getElementById('registerFields').style.display = mode === 'register' ? 'block' : 'none';
+      document.getElementById('submitBtn').textContent = mode === 'login' ? 'Увійти' : 'Зареєструватися';
+      document.getElementById('authMsg').textContent = '';
+    }
+
+    document.getElementById('authForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msgEl = document.getElementById('authMsg');
+      const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
+      const body = mode === 'login'
+        ? { email: document.getElementById('email').value.trim(), password: document.getElementById('password').value }
+        : {
+            email: document.getElementById('email').value.trim(),
+            password: document.getElementById('password').value,
+            full_name: document.getElementById('fullName').value.trim() || 'Студент',
+            group_name: document.getElementById('groupName').value.trim() || 'ІПЗ-31'
+          };
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        msgEl.style.color = '#4ade80';
+        msgEl.textContent = `✅ Успішно! Роль: ${data.user.role}`;
+        const params = new URLSearchParams(window.location.search);
+        const nextUrl = params.get('next') || (data.user.role === 'admin' ? '/admin' : '/');
+        setTimeout(() => { window.location.href = nextUrl; }, 500);
+      } else {
+        msgEl.style.color = '#f87171';
+        msgEl.textContent = `❌ ${data.detail || 'Помилка автентифікації'}`;
+      }
+    });
+  </script>
+</body>
+</html>

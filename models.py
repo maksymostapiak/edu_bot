@@ -21,6 +21,9 @@ class User(Base):
     faculty: Mapped[Optional[str]] = mapped_column(String(100))
     course: Mapped[Optional[int]] = mapped_column(Integer)
     group_name: Mapped[Optional[str]] = mapped_column(String(50), index=True, default="ІПЗ-31")
+    email: Mapped[Optional[str]] = mapped_column(String(150), unique=True, index=True, nullable=True)
+    password_hash: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    role: Mapped[str] = mapped_column(String(20), default="student")  # "student" | "admin"")
 
     notifications_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     notification_categories: Mapped[list] = mapped_column(JSON, default=list)

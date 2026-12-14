@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from fastapi import Header
 
 from database import get_db, init_db
 from business_models import (
@@ -211,3 +212,98 @@ def update_user_group(payload: UpdateGroupRequest, db: Session = Depends(get_db)
     response = serialize_user_state(db, user)
     response["reply"] = f"✅ Основну групу змінено на <b>{user.group_name}</b>."
     return response
+
+class RegisterRequest(BaseModel):
+    email: str
+    password: str
+    full_name: Optional[str] = "Студент"
+    group_name: str = "ІПЗ-31"
+    session_id: Optional[str] = None
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+def serialize_auth_user(user) -> dict:
+    role = getattr(user, "role", None) or ("admin" if getattr(user, "is_admin", False) else "student")
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "group_name": user.group_name,
+        "role": role,
+        "is_admin": role == "admin",
+        "session_id": user.session_id,
+    }
+
+
+def get_current_user(
+    session_id: Optional[str] = None,
+    user_id: Optional[int] = None,
+    x_user_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    auth = AuthModel(db)
+    resolved_id = user_id or (int(x_user_id) if x_user_id and x_user_id.isdigit() else None)
+    if resolved_id:
+        user = auth.get_user_by_id(resolved_id)
+        if user:
+            return user
+    if session_id:
+        return UserModel(db).get_or_create(session_id=session_id)
+    return None
+
+
+def require_admin(
+    user_id: Optional[int] = None,
+    x_user_id: Optional[str] = Header(default=None),
+    x_user_role: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    resolved_id = user_id or (int(x_user_id) if x_user_id and x_user_id.isdigit() else None)
+    user = AuthModel(db).get_user_by_id(resolved_id)
+    role = getattr(user, "role", None) if user else x_user_role
+    is_admin = bool(user and (user.role == "admin" or user.is_admin)) or (x_user_role == "admin")
+    if not is_admin:
+        raise HTTPException(status_code=403, detail="Доступ дозволено лише адміністратору (role=admin)")
+    return user
+
+
+@app.post("/api/auth/register")
+def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
+    try:
+        user = AuthModel(db).register(
+            email=payload.email,
+            password=payload.password,
+            full_name=payload.full_name,
+            group_name=payload.group_name,
+            role="student",
+            session_id=payload.session_id,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"status": "registered", "user": serialize_auth_user(user)}
+
+
+@app.post("/api/auth/login")
+def login_user(payload: LoginRequest, db: Session = Depends(get_db)):
+    try:
+        user = AuthModel(db).login(email=payload.email, password=payload.password)
+    except ValueError as e:
+        raise HTTPException(status_code=401, detail=str(e))
+    return {"status": "authenticated", "user": serialize_auth_user(user)}
+
+
+@app.get("/api/auth/me")
+def current_user_info(
+    session_id: Optional[str] = None,
+    user_id: Optional[int] = None,
+    x_user_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = get_current_user(session_id=session_id, user_id=user_id, x_user_id=x_user_id, db=db)
+    if not user:
+        return {"authenticated": False, "user": None}
+    return {"authenticated": True, "user": serialize_auth_user(user)}
